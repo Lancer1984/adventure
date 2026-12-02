@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>冒險者任務日誌：研究所與閱讀計畫</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts: Noto Sans TC & Cinzel -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <!-- 載入 Tone.js 用於無外部檔案的遊戲音效 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'sans-serif'],
+            fantasy: ['"Cinzel"', '"Noto Sans TC"', 'serif'],
+          },
+          colors: {
+            rpg: {
+              bg: '#0f1322',
+              card: '#192038',
+              cardHover: '#202947',
+              border: '#2e3a61',
+              gold: '#f5b942',
+              goldLight: '#ffe08a',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              crimson: '#ef4444',
+              muted: '#94a3b8'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* 自訂捲軸與遊戲動態特效 */
+    body {
+      background-color: #0b0e1a;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    /* 隱藏水平捲軸但保留滑動功能 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* 浮動 +EXP / +HP 動畫 */
+    @keyframes floatUpFade {
+      0% {
+        opacity: 0;
+        transform: translateY(10px) scale(0.85);
+      }
+      20% {
+        opacity: 1;
+        transform: translateY(-8px) scale(1.05);
+      }
+      80% {
+        opacity: 1;
+        transform: translateY(-32px) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translateY(-48px) scale(0.95);
+      }
+    }
+
+    .floating-badge {
+      animation: floatUpFade 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      pointer-events: none;
+    }
+
+    /* 升級祝賀彈出動畫 */
+    @keyframes levelUpPop {
+      0% {
+        opacity: 0;
+        transform: scale(0.75) translateY(20px);
+      }
+      60% {
+        opacity: 1;
+        transform: scale(1.04) translateY(-4px);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+
+    .animate-level-up {
+      animation: levelUpPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    /* 徽章微光動畫 */
+    @keyframes shimmer {
+      0% { background-position: -200% center; }
+      100% { background-position: 200% center; }
+    }
+
+    .gold-shimmer {
+      background: linear-gradient(90deg, #f5b942 0%, #fff1b8 50%, #f5b942 100%);
+      background-size: 200% auto;
+      animation: shimmer 3s linear infinite;
+    }
+
+    /* 勾選框彈跳 */
+    .quest-check {
+      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .quest-check:active {
+      transform: scale(0.85);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center bg-[#080b14]">
+
+  <!-- App 主容器（模擬手機與平板/桌面置中 App 視窗） -->
+  <div id="app-shell" class="w-full max-w-md sm:max-w-lg bg-rpg-bg min-h-screen flex flex-col relative shadow-2xl border-x border-rpg-border/60 pb-24">
+
+    <!-- 浮動數值提示容器 -->
+    <div id="floating-layer" class="fixed inset-0 pointer-events-none z-50 flex items-center justify-center"></div>
+
+    <!-- 頂部狀態儀表板 (Sticky Header) -->
+    <header class="sticky top-0 z-30 bg-rpg-bg/95 backdrop-blur-md border-b border-rpg-border px-4 pt-4 pb-3 shadow-lg">
+      <!-- 頂部標題與音效/重置控制 -->
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-yellow-600 flex items-center justify-center shadow-md shadow-amber-500/20 text-slate-950 font-black text-lg">
+            ⚔️
+          </div>
+          <div>
+            <h1 class="text-sm sm:text-base font-bold tracking-wide text-amber-100 leading-tight">冒險者任務日誌</h1>
+            <p class="text-[11px] text-rpg-muted">研究所與閱讀計畫</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <!-- 音效開關按鈕 -->
+          <button id="sound-toggle-btn" onclick="toggleSound()" title="切換遊戲音效" class="p-2 rounded-xl bg-rpg-card border border-rpg-border text-xs text-slate-300 hover:border-rpg-gold/60 transition">
+            🔊
+          </button>
+          <!-- 重置每日任務按鈕 -->
+          <button onclick="openResetModal()" class="px-2.5 py-1.5 rounded-xl bg-rpg-card border border-rpg-border hover:border-amber-400/60 text-xs font-medium text-amber-200 flex items-center gap-1 transition active:scale-95">
+            <span>🔄</span>
+            <span>新的一天</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 角色等級與資源卡片 -->
+      <div class="bg-gradient-to-br from-[#1e2746] to-[#141a30] rounded-2xl p-3.5 border border-rpg-border/90 shadow-inner">
+        <div class="flex items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2.5">
+            <!-- 等級徽章 -->
+            <div class="relative">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 p-[2px] shadow-lg shadow-amber-500/20">
+                <div class="w-full h-full bg-[#13182b] rounded-[14px] flex flex-col items-center justify-center">
+                  <span class="text-[9px] font-bold text-amber-400 uppercase tracking-wider leading-none">LV.</span>
+                  <span id="player-level" class="text-xl font-black text-white leading-tight font-fantasy">1</span>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span id="player-title" class="text-sm sm:text-base font-bold text-amber-300">見習冒險者</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">累積總經驗：<span id="total-exp-text" class="text-slate-200 font-semibold">0</span> EXP</p>
+            </div>
+          </div>
+
+          <!-- 獎勵兌換券與金幣 -->
+          <button onclick="switchTab('shop')" class="flex flex-col items-end bg-slate-900/70 hover:bg-slate-900 border border-amber-500/30 rounded-xl px-3 py-1.5 transition active:scale-95">
+            <div class="flex items-center gap-1 text-amber-400 font-bold text-sm">
+              <span>🎟️</span>
+              <span id="ticket-count">0</span>
+              <span class="text-xs font-normal text-amber-200/80">張券</span>
+            </div>
+            <span class="text-[10px] text-slate-400">距下張還差 <span id="next-ticket-exp" class="text-amber-300 font-medium">100</span> EXP</span>
+          </button>
+        </div>
+
+        <!-- EXP 與 精神力 HP 雙進度條 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2">
+          <!-- 等級經驗條 -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-amber-300 font-semibold flex items-center gap-1">✨ 升級進度 (EXP)</span>
+              <span class="text-slate-300 font-mono"><span id="level-exp-current">0</span> / <span id="level-exp-max">100</span></span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-950/90 rounded-full overflow-hidden p-[1px] border border-slate-700/70">
+              <div id="exp-bar" class="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- 精神力 HP 條 -->
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-emerald-400 font-semibold flex items-center gap-1">💚 精神力 (HP)</span>
+              <span class="text-slate-300 font-mono"><span id="hp-current">80</span> / 100</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-950/90 rounded-full overflow-hidden p-[1px] border border-slate-700/70">
+              <div id="hp-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-400 transition-all duration-500" style="width: 80%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 今日每日通關進度條 (目標 25 EXP) -->
+        <div class="mt-3 pt-2.5 border-t border-slate-700/60">
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-300 font-medium">🎯 今日通關目標 (25 EXP)</span>
+              <span id="daily-clear-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 animate-pulse">
+                ✨ 今日已通關！
+              </span>
+            </div>
+            <span class="font-mono text-xs font-bold text-amber-300"><span id="daily-exp-current">0</span> / 25</span>
+          </div>
+          <div class="w-full h-2 bg-slate-950/90 rounded-full overflow-hidden">
+            <div id="daily-exp-bar" class="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-400 transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主要內容區塊 -->
+    <main class="flex-1 px-4 pt-4">
+
+      <!-- 視圖 1：任務看板 -->
+      <section id="view-quests" class="space-y-4">
+        <!-- 低能量提示橫幅（當 HP 過低時顯示） -->
+        <div id="low-hp-banner" class="hidden bg-rose-950/70 border border-rose-500/40 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-rose-200">
+          <span class="text-base">⚠️</span>
+          <div>
+            <p class="font-bold text-rose-100">精神力偏低！大腦需要回血</p>
+            <p class="text-rose-200/80 mt-0.5">啟動門檻變高時，先去「支線休息」解個合法休息任務，回復 HP 再戰！</p>
+          </div>
+        </div>
+
+        <!-- 分類篩選膠囊列 -->
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          <button onclick="setCategoryFilter('all')" data-filter="all" class="filter-chip shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20">
+            全部任務
+          </button>
+          <button onclick="setCategoryFilter('daily')" data-filter="daily" class="filter-chip shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-rpg-card text-slate-300 border border-rpg-border hover:border-slate-500">
+            🌱 新手村每日
+          </button>
+          <button onclick="setCategoryFilter('main')" data-filter="main" class="filter-chip shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-rpg-card text-slate-300 border border-rpg-border hover:border-slate-500">
+            ⚔️ 主線任務
+          </button>
+          <button onclick="setCategoryFilter('side')" data-filter="side" class="filter-chip shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-rpg-card text-slate-300 border border-rpg-border hover:border-slate-500">
+            💚 支線休息
+          </button>
+        </div>
+
+        <!-- 任務清單容器 -->
+        <div id="quest-list-container" class="space-y-4 pb-6">
+          <!-- 由 JavaScript 動態渲染任務卡片 -->
+        </div>
+      </section>
+
+      <!-- 視圖 2：新增自訂任務 -->
+      <section id="view-add" class="hidden space-y-4 pb-6">
+        <div class="bg-rpg-card border border-rpg-border rounded-2xl p-4 shadow-lg">
+          <div class="flex items-center gap-2 mb-4">
+            <span class="text-xl">📜</span>
+            <div>
+              <h2 class="text-base font-bold text-amber-200">發布新冒險委託</h2>
+              <p class="text-xs text-slate-400">把大目標拆成 5～15 分鐘就能啟動的小任務</p>
+            </div>
+          </div>
+
+          <form id="add-quest-form" onsubmit="handleAddQuest(event)" class="space-y-4">
+            <!-- 任務分類 -->
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1.5">任務類型</label>
+              <div class="grid grid-cols-3 gap-2">
+                <label class="cursor-pointer">
+                  <input type="radio" name="questType" value="daily" class="peer sr-only" checked>
+                  <div class="text-center py-2.5 px-2 rounded-xl border border-rpg-border bg-slate-900/60 text-xs font-medium text-slate-400 peer-checked:border-amber-400 peer-checked:bg-amber-400/15 peer-checked:text-amber-300 transition">
+                    🌱 新手村日常
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="questType" value="main" class="peer sr-only">
+                  <div class="text-center py-2.5 px-2 rounded-xl border border-rpg-border bg-slate-900/60 text-xs font-medium text-slate-400 peer-checked:border-indigo-400 peer-checked:bg-indigo-400/15 peer-checked:text-indigo-300 transition">
+                    ⚔️ 主線任務
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="questType" value="side" class="peer sr-only">
+                  <div class="text-center py-2.5 px-2 rounded-xl border border-rpg-border bg-slate-900/60 text-xs font-medium text-slate-400 peer-checked:border-emerald-400 peer-checked:bg-emerald-400/15 peer-checked:text-emerald-300 transition">
+                    💚 支線休息
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- 章節標籤（選填） -->
+            <div>
+              <label for="quest-chapter" class="block text-xs font-bold text-slate-300 mb-1.5">所屬章節 / 分組名稱</label>
+              <input id="quest-chapter" type="text" placeholder="例如：主線任務第三章：研究計畫草稿" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-rpg-border text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
+              <p class="text-[11px] text-slate-400 mt-1">留空則自動歸入該類型的預設分組</p>
+            </div>
+
+            <!-- 任務名稱 -->
+            <div>
+              <label for="quest-title" class="block text-xs font-bold text-slate-300 mb-1.5">任務內容 <span class="text-rose-400">*</span></label>
+              <input id="quest-title" type="text" required placeholder="例如：[日常] 閱讀專業文章 1 篇" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-rpg-border text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
+            </div>
+
+            <!-- 任務提示備註 -->
+            <div>
+              <label for="quest-subline" class="block text-xs font-bold text-slate-300 mb-1.5">低門檻提示（減輕啟動壓力）</label>
+              <input id="quest-subline" type="text" placeholder="例如：只看摘要和結論也算完成" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-rpg-border text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
+            </div>
+
+            <!-- 獎勵數值設定 -->
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="quest-exp" class="block text-xs font-bold text-amber-300 mb-1.5">獲得經驗值 (EXP)</label>
+                <select id="quest-exp" class="w-full px-3 py-2.5 rounded-xl bg-slate-900/90 border border-rpg-border text-sm text-white focus:outline-none focus:border-amber-400">
+                  <option value="10">+10 EXP（極小步）</option>
+                  <option value="15" selected>+15 EXP（日常啟動）</option>
+                  <option value="25">+25 EXP（直接通關）</option>
+                  <option value="35">+35 EXP（中度挑戰）</option>
+                  <option value="50">+50 EXP（重大突破）</option>
+                </select>
+              </div>
+              <div>
+                <label for="quest-hp" class="block text-xs font-bold text-emerald-300 mb-1.5">精神力變化 (HP)</label>
+                <select id="quest-hp" class="w-full px-3 py-2.5 rounded-xl bg-slate-900/90 border border-rpg-border text-sm text-white focus:outline-none focus:border-amber-400">
+                  <option value="-5">-5 HP（微耗腦力）</option>
+                  <option value="-10">-10 HP（專注消耗）</option>
+                  <option value="0" selected>0 HP（無消耗）</option>
+                  <option value="20">+20 HP（小幅回血）</option>
+                  <option value="30">+30 HP（深度充電）</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm shadow-lg shadow-amber-500/25 transition active:scale-98">
+              ＋ 登錄至任務日誌
+            </button>
+          </form>
+        </div>
+
+        <!-- 任務拆解靈感小卡 -->
+        <div class="bg-rpg-card/60 border border-rpg-border/70 rounded-2xl p-4 text-xs text-slate-300 space-y-1.5">
+          <p class="font-bold text-amber-300">💡 冒險者公會小撇步：怎麼設定不會拖延的任務？</p>
+          <p class="text-slate-400 leading-relaxed">不要寫「寫完研究計畫」，改寫成「打開 Word 檔並打上標題（+15 EXP）」。當門檻低到不會抗拒時，大腦就不會逃去滑手機了！</p>
+        </div>
+      </section>
+
+      <!-- 視圖 3：獎勵商店 -->
+      <section id="view-shop" class="hidden space-y-4 pb-6">
+        <!-- 兌換券持有狀態卡 -->
+        <div class="bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-600/20 border border-amber-400/40 rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs text-amber-200/80 font-medium">目前持有獎勵兌換券</p>
+            <div class="flex items-baseline gap-2 mt-1">
+              <span id="shop-ticket-count" class="text-3xl font-black text-amber-300 font-fantasy">0</span>
+              <span class="text-xs text-amber-200">張（每累積 100 EXP 自動獲得 1 張）</span>
+            </div>
+          </div>
+          <div class="text-4xl">🎁</div>
+        </div>
+
+        <!-- 獎勵清單 -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-sm font-bold text-slate-200">冒險者補給站（消耗 1 張券兌換）</h2>
+          </div>
+          <div id="reward-list-container" class="space-y-2.5">
+            <!-- 由 JS 渲染 -->
+          </div>
+        </div>
+
+        <!-- 新增自訂獎勵 -->
+        <div class="bg-rpg-card border border-rpg-border rounded-2xl p-4">
+          <h3 class="text-xs font-bold text-amber-300 mb-2.5">✨ 新增專屬獎勵項目</h3>
+          <form onsubmit="handleAddReward(event)" class="flex gap-2">
+            <input id="new-reward-icon" type="text" value="🍰" maxlength="2" class="w-12 text-center py-2 rounded-xl bg-slate-900 border border-rpg-border text-base focus:outline-none focus:border-amber-400" />
+            <input id="new-reward-name" type="text" required placeholder="例如：買一塊蛋糕、無罪惡感打電動 40 分鐘" class="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-rpg-border text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shrink-0 transition active:scale-95">
+              新增
+            </button>
+          </form>
+        </div>
+
+        <!-- 近期兌換紀錄 -->
+        <div class="bg-rpg-card/60 border border-rpg-border/60 rounded-2xl p-4">
+          <h3 class="text-xs font-bold text-slate-300 mb-2">📜 戰利品兌換紀錄</h3>
+          <div id="reward-history-list" class="space-y-1.5 text-xs text-slate-400">
+            <p class="italic text-slate-500">尚未兌換任何獎勵，快去解任務累積 EXP 吧！</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 底部 App 導覽列 (Bottom Navigation Bar) -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md sm:max-w-lg bg-[#121729]/95 backdrop-blur-lg border-t border-rpg-border px-4 py-2 z-30 flex justify-around items-center shadow-2xl">
+      <button onclick="switchTab('quests')" id="nav-quests" class="nav-btn flex flex-col items-center justify-center py-1 px-4 rounded-xl text-amber-400 transition">
+        <span class="text-xl leading-none mb-1">📋</span>
+        <span class="text-[11px] font-bold">任務板</span>
+      </button>
+
+      <button onclick="switchTab('add')" id="nav-add" class="nav-btn flex flex-col items-center justify-center py-1 px-4 rounded-xl text-slate-400 hover:text-slate-200 transition">
+        <span class="text-xl leading-none mb-1">➕</span>
+        <span class="text-[11px] font-bold">新增任務</span>
+      </button>
+
+      <button onclick="switchTab('shop')" id="nav-shop" class="nav-btn relative flex flex-col items-center justify-center py-1 px-4 rounded-xl text-slate-400 hover:text-slate-200 transition">
+        <span id="nav-ticket-dot" class="hidden absolute top-1 right-3 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#121729]"></span>
+        <span class="text-xl leading-none mb-1">🏪</span>
+        <span class="text-[11px] font-bold">獎勵商店</span>
+      </button>
+    </nav>
+
+    <!-- 升級祝賀彈窗 (Level Up Modal) -->
+    <div id="level-up-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="animate-level-up w-full max-w-sm bg-gradient-to-b from-[#232d52] to-[#141a30] border-2 border-amber-400 rounded-3xl p-6 text-center shadow-2xl shadow-amber-500/20 relative overflow-hidden">
+        <div class="text-5xl mb-3">🏆</div>
+        <div class="inline-block px-3 py-1 rounded-full gold-shimmer text-slate-950 font-black text-xs tracking-widest uppercase mb-2">
+          LEVEL UP!
+        </div>
+        <h2 class="text-2xl font-black text-white mb-1">等級提升至 Lv.<span id="modal-new-level">2</span></h2>
+        <p class="text-sm text-amber-300 font-bold mb-3">獲得新稱號：「<span id="modal-new-title">專注學徒</span>」</p>
+        <p class="text-xs text-slate-300 leading-relaxed mb-5">
+          每一次小小的啟動，都在幫你打破拖延的慣性。精神力已自動回復 20 點！
+        </p>
+        <button onclick="closeLevelUpModal()" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg transition active:scale-95">
+          繼續冒險！
+        </button>
+      </div>
+    </div>
+
+    <!-- 新的一天（重置每日任務）確認彈窗 -->
+    <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-sm bg-rpg-card border border-rpg-border rounded-3xl p-5 shadow-2xl">
+        <div class="flex items-center gap-2.5 mb-2">
+          <span class="text-2xl">🌅</span>
+          <h3 class="text-base font-bold text-white">開啟新的一天？</h3>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed mb-4">
+          這將會重置所有「🌱 新手村每日任務」與「💚 支線休息任務」的勾選狀態，並將今日通關進度歸零、精神力回復至 80 HP。<br><br>
+          <span class="text-amber-300 font-semibold">✨ 你的等級、總經驗值、獎勵券與「⚔️ 主線任務」進度都會完整保留！</span>
+        </p>
+        <div class="flex gap-2.5">
+          <button onclick="closeResetModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">
+            先不要
+          </button>
+          <button onclick="confirmNewDay()" class="flex-1 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition">
+            確認開啟新的一天
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 系統訊息 Toast 提示 -->
+    <div id="toast-box" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 border border-amber-400/60 text-amber-100 px-4 py-2.5 rounded-2xl shadow-xl text-xs font-bold flex items-center gap-2 transition-all">
+      <span id="toast-icon">✨</span>
+      <span id="toast-text">訊息提示</span>
+    </div>
+
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. 遊戲資料與等級系統設定
+    // ==========================================
+    const STORAGE_KEY = 'adventurer_grad_quest_v1';
+
+    // 等級與稱號對照表（每 100 EXP 升 1 級，5 級以上持續進階）
+    const LEVEL_TITLES = [
+      { level: 1, title: '見習冒險者' },
+      { level: 2, title: '專注學徒' },
+      { level: 3, title: '知識探索者' },
+      { level: 4, title: '研究所準考生' },
+      { level: 5, title: '意志大師' },
+      { level: 6, title: '學術破壁者' },
+      { level: 7, title: '傳奇研究生' }
+    ];
+
+    // 預設任務資料（完整保留使用者原本的任務結構與文案）
+    const DEFAULT_QUESTS = [
+      {
+        id: 'q1',
+        type: 'daily',
+        chapter: '新手村每日任務（低門檻啟動）',
+        title: '[日常] 封印手機 15 分鐘',
+        subline: '把手機放到視線外或開啟勿擾模式',
+        exp: 10,
+        hpDelta: -5,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q2',
+        type: 'daily',
+        chapter: '新手村每日任務（低門檻啟動）',
+        title: '[日常] 閱讀 2 頁或 5 分鐘',
+        subline: '達標就能停，多看算額外暴擊',
+        exp: 15,
+        hpDelta: -5,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q3',
+        type: 'main',
+        chapter: '主線任務第一章：情報蒐集',
+        title: '[主線 1-1] 列出 3 個感興趣的研究所系所',
+        subline: '先寫名字就好，不用管考不考得上',
+        exp: 30,
+        hpDelta: -10,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q4',
+        type: 'main',
+        chapter: '主線任務第一章：情報蒐集',
+        title: '[主線 1-2] 下載 1 份目標系所的招生簡章',
+        subline: '只看報名時間與考科／審查項目',
+        exp: 40,
+        hpDelta: -10,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q5',
+        type: 'main',
+        chapter: '主線任務第一章：情報蒐集',
+        title: '[主線 1-3] 確認報考方式：筆試還是推甄',
+        subline: '釐清自己需要準備的方向',
+        exp: 40,
+        hpDelta: -10,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q6',
+        type: 'main',
+        chapter: '主線任務第二章：裝備整備',
+        title: '[主線 2-1] 建立一個「研究所報考」資料夾',
+        subline: '把簡章、筆記、參考資料集中放好',
+        exp: 20,
+        hpDelta: -5,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q7',
+        type: 'main',
+        chapter: '主線任務第二章：裝備整備',
+        title: '[主線 2-2] 寫下 3 個你想念研究所的理由',
+        subline: '寫給自己看，不用很偉大也很誠實沒關係',
+        exp: 35,
+        hpDelta: -10,
+        completed: false,
+        isDefault: true
+      },
+      {
+        id: 'q8',
+        type: 'side',
+        chapter: '支線任務：精神力回復',
+        title: '[支線] 累了就合法休息 20 分鐘',
+        subline: '不帶罪惡感地休息，避免能量歸零',
+        exp: 0,
+        hpDelta: 25,
+        completed: false,
+        isDefault: true
+      }
+    ];
+
+    // 預設獎勵商店項目
+    const DEFAULT_REWARDS = [
+      { id: 'r1', icon: '📱', name: '安心無罪惡感滑手機 30 分鐘' },
+      { id: 'r2', icon: '🧋', name: '喝一杯自己喜歡的飲料' },
+      { id: 'r3', icon: '🎬', name: '看一集喜歡的影集或動漫' },
+      { id: 'r4', icon: '🛌', name: '週末睡到自然醒賴床券' }
+    ];
+
+    // 應用程式狀態
+    let state = {
+      totalExp: 0,
+      dailyExp: 0,
+      hp: 80,
+      spentTickets: 0,
+      soundEnabled: true,
+      currentFilter: 'all',
+      quests: JSON.parse(JSON.stringify(DEFAULT_QUESTS)),
+      rewards: JSON.parse(JSON.stringify(DEFAULT_REWARDS)),
+      rewardHistory: []
+    };
+
+    // ==========================================
+    // 2. 初始化與 LocalStorage 讀寫
+    // ==========================================
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          state = {
+            ...state,
+            ...parsed,
+            quests: Array.isArray(parsed.quests) && parsed.quests.length > 0 ? parsed.quests : JSON.parse(JSON.stringify(DEFAULT_QUESTS)),
+            rewards: Array.isArray(parsed.rewards) && parsed.rewards.length > 0 ? parsed.rewards : JSON.parse(JSON.stringify(DEFAULT_REWARDS)),
+            rewardHistory: Array.isArray(parsed.rewardHistory) ? parsed.rewardHistory : []
+          };
+        }
+      } catch (e) {
+        console.error('讀取存檔失敗，使用預設狀態', e);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('儲存進度失敗', e);
+      }
+    }
+
+    // ==========================================
+    // 3. Tone.js 遊戲音效合成器（無需外部音檔）
+    // ==========================================
+    function playSound(type) {
+      if (!state.soundEnabled || typeof Tone === 'undefined') return;
+      try {
+        if (Tone.context.state !== 'running') {
+          Tone.start();
+        }
+        const synth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'triangle' },
+          envelope: { attack: 0.01, decay: 0.15, sustain: 0.05, release: 0.3 }
+        }).toDestination();
+        synth.volume.value = -10;
+
+        const now = Tone.now();
+        if (type === 'complete') {
+          // 清脆的任務完成雙音
+          synth.triggerAttackRelease('E5', '16n', now);
+          synth.triggerAttackRelease('A5', '8n', now + 0.08);
+        } else if (type === 'heal') {
+          // 柔和的回血音效
+          synth.triggerAttackRelease(['C5', 'E5', 'G5'], '8n', now);
+        } else if (type === 'levelup') {
+          // 升級號角和弦
+          synth.triggerAttackRelease('C5', '16n', now);
+          synth.triggerAttackRelease('E5', '16n', now + 0.09);
+          synth.triggerAttackRelease('G5', '16n', now + 0.18);
+          synth.triggerAttackRelease(['C6', 'E6'], '4n', now + 0.28);
+        } else if (type === 'redeem') {
+          // 兌換獎勵音效
+          synth.triggerAttackRelease('G5', '16n', now);
+          synth.triggerAttackRelease('C6', '8n', now + 0.1);
+        }
+      } catch (err) {
+        // 忽略瀏覽器音訊限制錯誤
+      }
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      saveState();
+      updateSoundButton();
+      showToast(state.soundEnabled ? '🔊' : '🔇', state.soundEnabled ? '已開啟冒險音效' : '已靜音');
+    }
+
+    function updateSoundButton() {
+      const btn = document.getElementById('sound-toggle-btn');
+      btn.textContent = state.soundEnabled ? '🔊' : '🔇';
+    }
+
+    // ==========================================
+    // 4. 等級、稱號與數值計算邏輯
+    // ==========================================
+    function getLevelInfo(totalExp) {
+      const safeExp = Math.max(0, totalExp);
+      const level = Math.floor(safeExp / 100) + 1;
+      const currentLevelExp = safeExp % 100;
+      const maxLevelExp = 100;
+
+      // 尋找對應稱號
+      let titleObj = LEVEL_TITLES[0];
+      for (const item of LEVEL_TITLES) {
+        if (level >= item.level) {
+          titleObj = item;
+        }
+      }
+      return {
+        level,
+        title: titleObj.title,
+        currentLevelExp,
+        maxLevelExp
+      };
+    }
+
+    function getAvailableTickets() {
+      const earnedTickets = Math.floor(Math.max(0, state.totalExp) / 100);
+      return Math.max(0, earnedTickets - state.spentTickets);
+    }
+
+    // ==========================================
+    // 5. UI 渲染核心函式
+    // ==========================================
+    function renderDashboard() {
+      const info = getLevelInfo(state.totalExp);
+      const tickets = getAvailableTickets();
+      const expToNextTicket = 100 - (Math.max(0, state.totalExp) % 100);
+
+      document.getElementById('player-level').textContent = info.level;
+      document.getElementById('player-title').textContent = info.title;
+      document.getElementById('total-exp-text').textContent = state.totalExp;
+
+      // 經驗值條
+      document.getElementById('level-exp-current').textContent = info.currentLevelExp;
+      document.getElementById('level-exp-max').textContent = info.maxLevelExp;
+      document.getElementById('exp-bar').style.width = `${(info.currentLevelExp / info.maxLevelExp) * 100}%`;
+
+      // 精神力 HP 條
+      document.getElementById('hp-current').textContent = state.hp;
+      const hpBar = document.getElementById('hp-bar');
+      hpBar.style.width = `${state.hp}%`;
+      if (state.hp <= 30) {
+        hpBar.className = 'h-full rounded-full bg-gradient-to-r from-rose-600 to-red-400 transition-all duration-500';
+        document.getElementById('low-hp-banner').classList.remove('hidden');
+      } else {
+        hpBar.className = 'h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-400 transition-all duration-500';
+        document.getElementById('low-hp-banner').classList.add('hidden');
+      }
+
+      // 今日通關進度 (目標 25 EXP)
+      const dailyExp = Math.max(0, state.dailyExp);
+      document.getElementById('daily-exp-current').textContent = dailyExp;
+      const dailyPercent = Math.min(100, (dailyExp / 25) * 100);
+      document.getElementById('daily-exp-bar').style.width = `${dailyPercent}%`;
+
+      const clearBadge = document.getElementById('daily-clear-badge');
+      if (dailyExp >= 25) {
+        clearBadge.classList.remove('hidden');
+      } else {
+        clearBadge.classList.add('hidden');
+      }
+
+      // 獎勵兌換券數量
+      document.getElementById('ticket-count').textContent = tickets;
+      document.getElementById('shop-ticket-count').textContent = tickets;
+      document.getElementById('next-ticket-exp').textContent = expToNextTicket;
+
+      const navDot = document.getElementById('nav-ticket-dot');
+      if (tickets > 0) {
+        navDot.classList.remove('hidden');
+      } else {
+        navDot.classList.add('hidden');
+      }
+    }
+
+    function renderQuests() {
+      const container = document.getElementById('quest-list-container');
+      container.innerHTML = '';
+
+      // 篩選任務
+      const filtered = state.quests.filter(q => {
+        if (state.currentFilter === 'all') return true;
+        return q.type === state.currentFilter;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-12 bg-rpg-card/50 rounded-2xl border border-dashed border-rpg-border">
+            <p class="text-3xl mb-2">🗺️</p>
+            <p class="text-sm text-slate-300 font-bold">這個分類目前沒有任務</p>
+            <p class="text-xs text-slate-400 mt-1">點擊下方「新增任務」來建立專屬小目標吧！</p>
+          </div>
+        `;
+        return;
+      }
+
+      // 依照 chapter 分組
+      const groups = {};
+      filtered.forEach(q => {
+        const chap = q.chapter || getDefaultChapterName(q.type);
+        if (!groups[chap]) groups[chap] = [];
+        groups[chap].push(q);
+      });
+
+      Object.keys(groups).forEach(chapterName => {
+        const groupSection = document.createElement('div');
+        groupSection.className = 'space-y-2.5';
+
+        // 章節標題列
+        const completedCount = groups[chapterName].filter(item => item.completed).length;
+        const totalCount = groups[chapterName].length;
+
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between px-1';
+        header.innerHTML = `
+          <h2 class="text-xs font-bold tracking-wider text-amber-200/90 flex items-center gap-1.5">
+            <span>${getChapterIcon(groups[chapterName][0].type)}</span>
+            <span>${escapeHtml(chapterName)}</span>
+          </h2>
+          <span class="text-[11px] font-mono text-slate-400">${completedCount}/${totalCount}</span>
+        `;
+        groupSection.appendChild(header);
+
+        // 該章節下的任務卡片
+        groups[chapterName].forEach(quest => {
+          const card = document.createElement('div');
+          const isDone = quest.completed;
+
+          card.className = `group relative rounded-2xl p-3.5 border transition-all duration-200 ${
+            isDone
+              ? 'bg-[#121729]/80 border-slate-800/90 opacity-75'
+              : 'bg-rpg-card hover:bg-rpg-cardHover border-rpg-border shadow-md'
+          }`;
+
+          // 數值標籤樣式
+          let rewardBadges = '';
+          if (quest.exp > 0) {
+            rewardBadges += `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">+${quest.exp} EXP</span>`;
+          }
+          if (quest.hpDelta > 0) {
+            rewardBadges += `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">+${quest.hpDelta} HP</span>`;
+          } else if (quest.hpDelta < 0) {
+            rewardBadges += `<span class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-slate-400">${quest.hpDelta} HP</span>`;
+          }
+
+          card.innerHTML = `
+            <div class="flex items-start gap-3">
+              <!-- 自訂大尺寸觸控勾選框 -->
+              <button onclick="toggleQuest('${quest.id}')" aria-label="完成任務" class="quest-check mt-0.5 w-7 h-7 rounded-xl shrink-0 flex items-center justify-center border-2 ${
+                isDone
+                  ? 'bg-emerald-500 border-emerald-400 text-slate-950 shadow-md shadow-emerald-500/30'
+                  : 'bg-slate-900/80 border-slate-600 hover:border-amber-400 text-transparent'
+              }">
+                <svg class="w-4 h-4 stroke-[3]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+              </button>
+
+              <!-- 任務文字內容 -->
+              <div onclick="toggleQuest('${quest.id}')" class="flex-1 cursor-pointer select-none">
+                <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span class="text-sm font-bold leading-snug ${isDone ? 'line-through text-slate-400' : 'text-slate-100'}">
+                    ${escapeHtml(quest.title)}
+                  </span>
+                </div>
+                ${quest.subline ? `<p class="text-xs ${isDone ? 'text-slate-500' : 'text-slate-400'} leading-relaxed mb-2">${escapeHtml(quest.subline)}</p>` : ''}
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${rewardBadges}
+                </div>
+              </div>
+
+              <!-- 刪除任務按鈕 -->
+              <button onclick="deleteQuest('${quest.id}')" title="移除任務" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            </div>
+          `;
+          groupSection.appendChild(card);
+        });
+
+        container.appendChild(groupSection);
+      });
+    }
+
+    function renderShop() {
+      const container = document.getElementById('reward-list-container');
+      const tickets = getAvailableTickets();
+      container.innerHTML = '';
+
+      state.rewards.forEach(reward => {
+        const item = document.createElement('div');
+        item.className = 'bg-rpg-card border border-rpg-border rounded-2xl p-3.5 flex items-center justify-between gap-3';
+        item.innerHTML = `
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-xl shrink-0">
+              ${escapeHtml(reward.icon)}
+            </div>
+            <div>
+              <p class="text-sm font-bold text-slate-100">${escapeHtml(reward.name)}</p>
+              <p class="text-[11px] text-amber-300/80">消耗 1 張獎勵兌換券</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="redeemReward('${reward.id}')" ${tickets <= 0 ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl text-xs font-black transition ${
+              tickets > 0
+                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md shadow-amber-500/20 active:scale-95'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }">
+              兌換
+            </button>
+            <button onclick="deleteReward('${reward.id}')" title="刪除獎勵" class="p-1.5 text-slate-500 hover:text-rose-400 transition">
+              ✕
+            </button>
+          </div>
+        `;
+        container.appendChild(item);
+      });
+
+      // 渲染兌換紀錄
+      const historyContainer = document.getElementById('reward-history-list');
+      if (state.rewardHistory.length === 0) {
+        historyContainer.innerHTML = '<p class="italic text-slate-500">尚未兌換任何獎勵，快去解任務累積 EXP 吧！</p>';
+      } else {
+        historyContainer.innerHTML = state.rewardHistory.slice(0, 8).map(h => `
+          <div class="flex items-center justify-between py-1 border-b border-slate-800/80 last:border-none">
+            <span class="text-slate-200">${escapeHtml(h.icon)} ${escapeHtml(h.name)}</span>
+            <span class="text-[10px] text-slate-500">${escapeHtml(h.time)}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    // ==========================================
+    // 6. 任務互動與遊戲回饋邏輯
+    // ==========================================
+    function toggleQuest(id) {
+      const quest = state.quests.find(q => q.id === id);
+      if (!quest) return;
+
+      const prevLevel = getLevelInfo(state.totalExp).level;
+      const wasDailyCleared = state.dailyExp >= 25;
+
+      if (!quest.completed) {
+        // 標記為完成
+        quest.completed = true;
+        state.totalExp += quest.exp;
+        state.dailyExp += quest.exp;
+        state.hp = Math.min(100, Math.max(5, state.hp + quest.hpDelta));
+
+        // 浮動文字與音效
+        if (quest.type === 'side' || quest.hpDelta > 0) {
+          spawnFloatingText(`+${quest.hpDelta} HP 💚`, 'emerald');
+          playSound('heal');
+        } else {
+          spawnFloatingText(`+${quest.exp} EXP ✨`, 'gold');
+          playSound('complete');
+        }
+
+        // 檢查是否達成今日 25 EXP 通關
+        if (!wasDailyCleared && state.dailyExp >= 25) {
+          setTimeout(() => {
+            showToast('🎉', '達成今日 25 EXP 目標！今天已經過關囉！');
+          }, 400);
+        }
+
+        // 檢查是否升級
+        const newInfo = getLevelInfo(state.totalExp);
+        if (newInfo.level > prevLevel) {
+          state.hp = Math.min(100, state.hp + 20); // 升級回血 20
+          setTimeout(() => {
+            playSound('levelup');
+            document.getElementById('modal-new-level').textContent = newInfo.level;
+            document.getElementById('modal-new-title').textContent = newInfo.title;
+            document.getElementById('level-up-modal').classList.remove('hidden');
+          }, 350);
+        }
+      } else {
+        // 取消勾選（回溯數值）
+        quest.completed = false;
+        state.totalExp = Math.max(0, state.totalExp - quest.exp);
+        state.dailyExp = Math.max(0, state.dailyExp - quest.exp);
+        state.hp = Math.min(100, Math.max(5, state.hp - quest.hpDelta));
+      }
+
+      saveState();
+      renderDashboard();
+      renderQuests();
+      renderShop();
+    }
+
+    function handleAddQuest(event) {
+      event.preventDefault();
+      const type = document.querySelector('input[name="questType"]:checked').value;
+      const chapterInput = document.getElementById('quest-chapter').value.trim();
+      const title = document.getElementById('quest-title').value.trim();
+      const subline = document.getElementById('quest-subline').value.trim();
+      const exp = parseInt(document.getElementById('quest-exp').value, 10) || 0;
+      const hpDelta = parseInt(document.getElementById('quest-hp').value, 10) || 0;
+
+      if (!title) return;
+
+      const newQuest = {
+        id: 'custom_' + Date.now(),
+        type,
+        chapter: chapterInput || getDefaultChapterName(type),
+        title,
+        subline,
+        exp,
+        hpDelta,
+        completed: false,
+        isDefault: false
+      };
+
+      state.quests.unshift(newQuest);
+      saveState();
+
+      // 清空表單並切換回任務板
+      document.getElementById('add-quest-form').reset();
+      switchTab('quests');
+      setCategoryFilter('all');
+      showToast('📜', '新任務已加入冒險日誌！');
+    }
+
+    function deleteQuest(id) {
+      state.quests = state.quests.filter(q => q.id !== id);
+      saveState();
+      renderQuests();
+      showToast('🗑️', '已移除該任務');
+    }
+
+    // ==========================================
+    // 7. 獎勵商店邏輯
+    // ==========================================
+    function redeemReward(rewardId) {
+      const tickets = getAvailableTickets();
+      if (tickets <= 0) {
+        showToast('⚠️', '兌換券不足，再累積一點 EXP 吧！');
+        return;
+      }
+
+      const reward = state.rewards.find(r => r.id === rewardId);
+      if (!reward) return;
+
+      state.spentTickets += 1;
+      const now = new Date();
+      const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+      state.rewardHistory.unshift({
+        icon: reward.icon,
+        name: reward.name,
+        time: timeStr
+      });
+
+      saveState();
+      playSound('redeem');
+      spawnFloatingText(`兌換成功！${reward.icon}`, 'gold');
+      showToast('🎉', `已兌換「${reward.name}」，好好享受吧！`);
+      renderDashboard();
+      renderShop();
+    }
+
+    function handleAddReward(event) {
+      event.preventDefault();
+      const icon = document.getElementById('new-reward-icon').value.trim() || '🎁';
+      const name = document.getElementById('new-reward-name').value.trim();
+      if (!name) return;
+
+      state.rewards.push({
+        id: 'r_' + Date.now(),
+        icon,
+        name
+      });
+
+      document.getElementById('new-reward-name').value = '';
+      saveState();
+      renderShop();
+      showToast('✨', '已新增獎勵項目！');
+    }
+
+    function deleteReward(id) {
+      state.rewards = state.rewards.filter(r => r.id !== id);
+      saveState();
+      renderShop();
+    }
+
+    // ==========================================
+    // 8. 導覽分頁、篩選與彈窗控制
+    // ==========================================
+    function switchTab(tabName) {
+      const views = ['quests', 'add', 'shop'];
+      views.forEach(v => {
+        const el = document.getElementById(`view-${v}`);
+        const nav = document.getElementById(`nav-${v}`);
+        if (v === tabName) {
+          el.classList.remove('hidden');
+          nav.classList.remove('text-slate-400');
+          nav.classList.add('text-amber-400');
+        } else {
+          el.classList.add('hidden');
+          nav.classList.add('text-slate-400');
+          nav.classList.remove('text-amber-400');
+        }
+      });
+
+      if (tabName === 'shop') renderShop();
+      if (tabName === 'quests') renderQuests();
+    }
+
+    function setCategoryFilter(filter) {
+      state.currentFilter = filter;
+      document.querySelectorAll('.filter-chip').forEach(btn => {
+        if (btn.dataset.filter === filter) {
+          btn.className = 'filter-chip shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20';
+        } else {
+          btn.className = 'filter-chip shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition bg-rpg-card text-slate-300 border border-rpg-border hover:border-slate-500';
+        }
+      });
+      renderQuests();
+    }
+
+    function closeLevelUpModal() {
+      document.getElementById('level-up-modal').classList.add('hidden');
+    }
+
+    function openResetModal() {
+      document.getElementById('reset-modal').classList.remove('hidden');
+    }
+
+    function closeResetModal() {
+      document.getElementById('reset-modal').classList.add('hidden');
+    }
+
+    function confirmNewDay() {
+      // 只重置日常與支線休息任務，保留主線任務與等級 EXP
+      state.quests.forEach(q => {
+        if (q.type === 'daily' || q.type === 'side') {
+          q.completed = false;
+        }
+      });
+      state.dailyExp = 0;
+      state.hp = Math.max(state.hp, 80); // 睡一覺至少回復到 80 HP
+
+      saveState();
+      closeResetModal();
+      renderDashboard();
+      renderQuests();
+      playSound('heal');
+      showToast('🌅', '早安冒險者！每日任務與精神力已刷新！');
+    }
+
+    // ==========================================
+    // 9. 視覺特效與輔助工具
+    // ==========================================
+    function spawnFloatingText(text, theme) {
+      const layer = document.getElementById('floating-layer');
+      const badge = document.createElement('div');
+      const colorClass = theme === 'emerald'
+        ? 'text-emerald-300 drop-shadow-[0_2px_10px_rgba(16,185,129,0.8)]'
+        : 'text-amber-300 drop-shadow-[0_2px_10px_rgba(245,185,66,0.8)]';
+
+      badge.className = `floating-badge text-2xl sm:text-3xl font-black tracking-wide ${colorClass}`;
+      badge.textContent = text;
+      layer.appendChild(badge);
+
+      setTimeout(() => {
+        badge.remove();
+      }, 1400);
+    }
+
+    let toastTimer = null;
+    function showToast(icon, text) {
+      const box = document.getElementById('toast-box');
+      document.getElementById('toast-icon').textContent = icon;
+      document.getElementById('toast-text').textContent = text;
+      box.classList.remove('hidden');
+
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add('hidden');
+      }, 2600);
+    }
+
+    function getDefaultChapterName(type) {
+      if (type === 'daily') return '新手村每日任務（低門檻啟動）';
+      if (type === 'main') return '主線任務：研究所推進';
+      return '支線任務：精神力回復';
+    }
+
+    function getChapterIcon(type) {
+      if (type === 'daily') return '🌱';
+      if (type === 'main') return '⚔️';
+      return '💚';
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // ==========================================
+    // 10. 啟動應用程式
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      updateSoundButton();
+      renderDashboard();
+      renderQuests();
+      renderShop();
+    });
+  </script>
+</body>
+</html>
